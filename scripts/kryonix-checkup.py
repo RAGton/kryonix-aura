@@ -126,18 +126,31 @@ def git_status(repo: Path) -> dict[str, Any]:
 
 
 def systemd_failed_local() -> dict[str, Any]:
-    """Lista unidades falhadas via systemctl --user. Local apenas."""
+    """Lista unidades falhadas via systemctl --user. Local apenas.
+
+    Usa `--output=json` por ser estável desde systemd v243 e não depender
+    de larguras de coluna nem do marcador `●` (introduzido em v252).
+    """
     if not shutil.which("systemctl"):
         return {"available": False, "failed": []}
     res = subprocess.run(
-        ["systemctl", "--user", "--no-pager", "--no-legend", "list-units", "--failed"],
+        ["systemctl", "--user", "--output=json", "--no-pager", "list-units", "--failed"],
         check=False, capture_output=True, text=True, timeout=10,
     )
+    if res.returncode != 0 or not (res.stdout or "").strip():
+        return {"available": False, "failed": []}
     units: list[dict[str, Any]] = []
-    for line in (res.stdout or "").splitlines():
-        parts = line.split()
-        if len(parts) >= 4 and parts[3] == "failed":
-            units.append({"unit": parts[0], "since": " ".join(parts[4:]) if len(parts) > 4 else ""})
+    try:
+        data = json.loads(res.stdout)
+    except json.JSONDecodeError:
+        return {"available": False, "failed": []}
+    if isinstance(data, list):
+        for entry in data:
+            if isinstance(entry, dict) and entry.get("active") == "failed":
+                units.append({
+                    "unit": entry.get("unit", "?"),
+                    "since": entry.get("sub", ""),
+                })
     return {"available": True, "failed": units, "scope": "user"}
 
 
@@ -170,7 +183,7 @@ def derive_observed_state(workspace: Path, mission: dict[str, Any]) -> dict[str,
     expected_repo = mission.get("location", {}).get("repository")
     divergences: list[dict[str, Any]] = []
 
-    if expected_repo in repo_states:
+    if expected_repo in repo_states and repo_states[expected_repo].get("present"):
         actual = repo_states[expected_repo]
         if actual.get("branch") != expected_branch:
             divergences.append({
