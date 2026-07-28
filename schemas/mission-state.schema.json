@@ -1,0 +1,127 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://kryonix.dev/schemas/mission-state.schema.json",
+  "title": "Kryonix Mission State",
+  "description": "Canonical, human-edited state for a single active Kryonix mission. Written to .kryonix/mission.yaml in the workspace. Updated by the user (or by an explicit human-approved transition) — never silently mutated by an LLM.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "workspace",
+    "focus",
+    "location",
+    "blockers",
+    "next_action",
+    "focus_guard",
+    "completion"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "workspace": {
+      "type": "object",
+      "required": ["root"],
+      "additionalProperties": false,
+      "properties": {
+        "root": {
+          "type": "string",
+          "description": "Absolute path to the kryonix-dev meta-repo root.",
+          "minLength": 1
+        },
+        "checked_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last time the checkup re-derived observed state. Not part of the canonical human-edited state; updated by kryonix-checkup."
+        }
+      }
+    },
+    "focus": {
+      "type": "object",
+      "required": ["project", "mission_id", "title", "status", "priority", "step"],
+      "additionalProperties": false,
+      "properties": {
+        "project":      { "type": "string", "minLength": 1 },
+        "mission_id":   { "type": "string", "pattern": "^KRY-[0-9]{3,}$" },
+        "title":        { "type": "string", "minLength": 1 },
+        "status":       { "enum": ["pending", "in_progress", "blocked", "done"] },
+        "priority":     { "enum": ["P0", "P1", "P2", "P3"] },
+        "step": {
+          "type": "object",
+          "required": ["current", "total"],
+          "additionalProperties": false,
+          "properties": {
+            "current": { "type": "integer", "minimum": 1 },
+            "total":   { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    "location": {
+      "type": "object",
+      "required": ["host", "repository", "branch", "file"],
+      "additionalProperties": false,
+      "properties": {
+        "host":        { "type": "string", "minLength": 1 },
+        "repository":  { "type": "string", "minLength": 1 },
+        "branch":      { "type": "string", "minLength": 1 },
+        "file":        { "type": "string", "minLength": 1 }
+      }
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "summary", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "id":       { "type": "string", "minLength": 1 },
+          "summary":  { "type": "string", "minLength": 1 },
+          "evidence": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "next_action": {
+      "type": "object",
+      "required": ["summary", "commands_allowed", "approval_required"],
+      "additionalProperties": false,
+      "properties": {
+        "summary":         { "type": "string", "minLength": 1 },
+        "commands_allowed":{
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1
+        },
+        "approval_required": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "focus_guard": {
+      "type": "object",
+      "required": ["locked", "prohibited_topics"],
+      "additionalProperties": false,
+      "properties": {
+        "locked":  { "type": "boolean" },
+        "prohibited_topics": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "completion": {
+      "type": "object",
+      "required": ["criteria"],
+      "additionalProperties": false,
+      "properties": {
+        "criteria": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1
+        }
+      }
+    }
+  }
+}

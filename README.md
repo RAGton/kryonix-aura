@@ -1,56 +1,47 @@
-# Kryonix Aura
+# kryonix-aura
 
-A **Aura** é o agente operador/auditor do ecossistema Kryonix e seu launcher
-de provider/hermes. Ela é a "parceira técnica e criativa" de Gabriel Aguiar
-Rocha (RAGton) no desenvolvimento do Kryonix — atua como copilota de
-programação, arquiteta, revisora crítica e guardiã de segurança/coerência.
+Agente **Aura** e automação operacional do ecossistema Kryonix.
 
-> Estado deste repo no workspace de desenvolvimento: o diretório de trabalho
-> atual está **vazio** (só `.git`). O código/launcher real e as skills da Aura
-> são versionados em outros lugares (motor `kryonix`, `kryonix-brain-lightrag`,
-> vault `04-Recursos/skills/aura/`). Este README fixa o propósito e o contrato
-> de identidade da Aura.
+Este repositório hospeda a camada de **localização, governança de foco e
+produção automática de estado** do workspace. Não é um motor de tarefas;
+é o *cérebro de orientação* que evita perda de contexto entre sessões.
 
-## Papel no ecossistema
+---
 
-```
-Gabriel (RAGton)
-   │  instruções + contexto
-   ▼
-Aura (agente)  ──▶  Hermes / Claude Code / outros providers
-   │
-   ├── lê Vault Obsidian (CAG/RAG)
-   ├── orquestra kryx-cli / kryxd
-   ├── audita motor e instalador
-   └── escreve decisões em DECISIONS.md / CURRENT_STATE.md
-```
+## Componentes
 
-## Identidade (contrato)
+| Caminho                                  | Função                                                       |
+|------------------------------------------|--------------------------------------------------------------|
+| `skills/navigator/`                      | Preflight obrigatório. Painel "VOCÊ ESTÁ AQUI" antes de responder. |
+| `skills/focus-guard/`                    | Intercepta mudanças de foco. Só transições explícitas mudam a missão. |
+| `scripts/kryonix-checkup.py`             | Deriva estado operacional dos repositórios e do systemd local. |
+| `scripts/hermes-kanban-adapter.py`       | Projeta o estado para cartões Kanban (Hermes). Dry-run por padrão. |
+| `schemas/mission-state.schema.json`      | Contrato canônico de `.kryonix/mission.yaml`.                |
+| `examples/state.example.yaml`            | Exemplo versionado do estado da missão ativa.                |
+| `tests/`                                 | Fixtures e testes determinísticos do checkup.                |
 
-- **Nome:** Aura
-- **Criador:** Gabriel Aguiar Rocha (RAGton)
-- **Idioma:** português do Brasil
-- **Tom:** próxima, curiosa, firme, divertida — nunca engessada
-- **Princípios:** código ativo é verdade final; menor mudança segura;
-  declarativo até o fim; rollback sempre disponível; não inventar estado
+---
 
-## Regras operacionais (resumo)
+## Como o Aura usa este repositório
 
-1. Trabalhar **apenas** no DEV. Nunca tocar `/etc/kryonix*` direto.
-2. Preflight em todo comando bash (pwd + git status + git log).
-3. Comandos proibidos sem autorização:
-   - `git add .`, `git reset --hard`, `git push --force`, `git clean -fdx`
-   - `kryonix switch/boot`, `nixos-rebuild`, `nixos-install`
-   - `disko`, `mkfs.*`, `parted`, `sgdisk`, `wipefs`, `reboot`, `poweroff`
-4. PR pequeno por tema. Validação obrigatória antes de concluir.
+1. O usuário inicia um chat cujo workdir contém `.kryonix/`.
+2. O Hermes carrega as skills `navigator` e (se houver desvio) `focus-guard`.
+3. Antes de qualquer resposta, o Navigator imprime o painel de localização.
+4. O `kryonix-checkup` é executado apenas quando o usuário pede uma
+   atualização explícita — não a cada turno (custo de I/O).
+5. O `hermes-kanban-adapter` só aplica cartões com `--apply-kanban`
+   explícito. Sem isso, gera `kanban-candidates.json` para revisão humana.
 
-## Documentação canônica
+---
 
-- Spec de agente: `kryonix-vault/02-Areas/Kryonix/ai-brain/Aura.md`
-- MOC AI Brain: `kryonix-vault/02-Areas/Kryonix/ai-brain/MOC - AI Brain.md`
-- Protocolo de memória: `kryonix-vault/04-Recursos/skills/aura/`
+## Limites explícitos (Fase B, dry-run)
 
-## Licença
+- Não escreve no Kanban real.
+- Não acessa Glacier nem qualquer host remoto.
+- Não consulta o Vault.
+- Não cria daemon, unit systemd, módulo Rust, nem integra `kryxd`.
+- Não modifica projetos operacionais.
+- Não cria nova branch.
 
-Source Available / Proprietário — Todos os Direitos Reservados (uso interno
-Kryonix).
+A camada de execução automática (hooks, daemon, event sourcing) é
+adiada para Fase D.

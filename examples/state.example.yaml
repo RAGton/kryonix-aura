@@ -1,0 +1,55 @@
+schema_version: 1
+
+workspace:
+  root: /home/rocha/Proyectos/kryonix-dev
+  checked_at: 2026-07-28T00:00:00-04:00
+
+focus:
+  project: hermes-agent
+  mission_id: KRY-001
+  title: Restaurar Hermes no Glacier
+  status: blocked
+  priority: P0
+  step:
+    current: 2
+    total: 7
+
+location:
+  host: glacier
+  repository: kryonixos
+  branch: main
+  file: hosts/glacier/hermes.nix
+
+blockers:
+  - id: duplicate-backup-mount
+    summary: Dois volumes mapeiam /workspace/backups no pod do hermes-agent
+    evidence: hermes-agent.service falha no podman create com "duplicate mount destination"
+
+next_action:
+  summary: Remover o mount incorreto e validar o build do host
+  commands_allowed:
+    - git status
+    - nixfmt
+    - nix flake check
+    - kryx build
+  approval_required:
+    - git commit
+    - git push
+    - kryx switch
+    - systemctl restart
+
+focus_guard:
+  locked: true
+  prohibited_topics:
+    - vault push
+    - lightrag
+    - mcp
+    - rsync hermes state
+    - aura provider refactor
+
+completion:
+  criteria:
+    - destino /workspace/backups aparece uma única vez no unit
+    - avaliação Nix passa sem warnings de duplicate mount
+    - build do host Glacier passa
+    - serviço sobe após aplicação autorizada
