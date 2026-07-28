@@ -34,6 +34,11 @@ def _load_module(name: str, file: Path):
     return mod
 
 
+# Ordem importa: kryonix_state precisa estar em sys.modules ANTES do checkup
+# ser executado, porque o checkup faz `from kryonix_state import ...` no
+# momento do carregamento. Sem isso, spec_from_file_location não consegue
+# resolver o import.
+state_mod = _load_module("kryonix_state", SCRIPTS / "kryonix_state.py")
 checkup = _load_module("kryonix_checkup", SCRIPTS / "kryonix-checkup.py")
 adapter = _load_module("hermes_kanban_adapter", SCRIPTS / "hermes-kanban-adapter.py")
 
