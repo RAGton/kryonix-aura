@@ -31,6 +31,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from kryonix_state import kryonix_dir, load_mission  # noqa: F401  (re-exported)
+
 SCHEMA_VERSION = 1
 MONITORED_SUBMODULES = ("kryonix", "kryonixos", "kryonix-vault")
 
@@ -42,10 +44,6 @@ MONITORED_SUBMODULES = ("kryonix", "kryonixos", "kryonix-vault")
 
 class ScopeError(RuntimeError):
     """Raised when a write would escape .kryonix/."""
-
-
-def kryonix_dir(workspace: Path) -> Path:
-    return workspace / ".kryonix"
 
 
 def safe_write(workspace: Path, path: Path, payload: str) -> None:
@@ -63,25 +61,6 @@ def safe_write(workspace: Path, path: Path, payload: str) -> None:
 # ---------------------------------------------------------------------------
 # Leitura das fontes
 # ---------------------------------------------------------------------------
-
-
-def load_mission(workspace: Path) -> dict[str, Any]:
-    """Carrega o estado canônico. Aceita mission.json (preferido)."""
-    base = kryonix_dir(workspace)
-    json_path = base / "mission.json"
-    yaml_path = base / "mission.yaml"
-    if json_path.exists():
-        return json.loads(json_path.read_text(encoding="utf-8"))
-    if yaml_path.exists():
-        raise NotImplementedError(
-            f"mission.yaml detectado em {yaml_path}, mas a Fase B só lê mission.json. "
-            "Migre manualmente: copie o conteúdo para mission.json usando "
-            "examples/state.example.json como molde e apague mission.yaml."
-        )
-    raise FileNotFoundError(
-        f"missing mission.json at {json_path}. Create it from "
-        "repos/kryonix-aura/examples/state.example.json before running the checkup."
-    )
 
 
 def git_status(repo: Path) -> dict[str, Any]:

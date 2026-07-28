@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://kryonix.dev/schemas/mission-state.schema.json",
   "title": "Kryonix Mission State",
-  "description": "Canonical, human-edited state for a single active Kryonix mission. Written to .kryonix/mission.yaml in the workspace. Updated by the user (or by an explicit human-approved transition) — never silently mutated by an LLM.",
+  "description": "Canonical, human-edited state for a single active Kryonix mission. Written to .kryonix/mission.json in the workspace. Updated by the user (or by an explicit human-approved transition) — never silently mutated by an LLM.",
   "type": "object",
   "required": [
     "schema_version",
