@@ -66,7 +66,7 @@ Em caso de ambiguidade, o classificador **nunca** retorna `CONTINUE`.
 ## Funções de match (uma por concern)
 
 - `match_explicit_topic(request, prohibited)` — substring literal; **precedência absoluta**.
-- `match_action(request, action_summary, commands_allowed)` — substring significativa, ≥2 tokens técnicos em comum, verbo+alvo, ou commands_allowed como substring/token.
+- `match_action(request, action_summary)` — substring significativa, ≥2 tokens técnicos em comum, ou verbo+alvo. **NÃO** consulta `commands_allowed` (permissão operacional, não pertencimento semântico; tarefa do futuro Execution Guard).
 - `match_blocker(request, blockers)` — id exato (boundary), substring ≥10, ou ≥2 tokens técnicos (summary ∨ evidence).
 - `match_file(request, file_path)` — path completo, basename (boundary), ou sufixo de 2 segmentos. **Nunca** token parcial isolado.
 - `match_project_context(request, project, repo, title)` — ≥1 token técnico compartilhado. **Nunca** produz `CONTINUE`.

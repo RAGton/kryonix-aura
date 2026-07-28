@@ -134,16 +134,17 @@ def match_explicit_topic(request: str, prohibited: list[str]) -> bool:
     return any(p.lower() in r or r in p.lower() for p in prohibited)
 
 
-def match_action(request: str, action_summary: str,
-                 commands_allowed: list[str]) -> bool:
-    """Match forte contra next_action.summary OU commands_allowed.
+def match_action(request: str, action_summary: str) -> bool:
+    """Match forte contra next_action.summary.
 
     Regras:
       1. substring significativa (request dentro de action OU vice-versa);
       2. ≥2 tokens técnicos em comum (request ∩ action);
-      3. verbo de ação + alvo técnico em comum;
-      4. qualquer comando de commands_allowed como substring na request;
-      5. ≥1 token técnico de commands_allowed em comum com a request.
+      3. verbo de ação + alvo técnico em comum.
+
+    commands_allowed NÃO participa desta decisão: expressa permissão
+    operacional, não pertencimento semântico. Avaliar isso é tarefa de
+    uma futura camada separada (ex.: Execution Guard).
     """
     r = request.lower().strip()
     if not r:
@@ -168,19 +169,6 @@ def match_action(request: str, action_summary: str,
         # precisa também de algum alvo técnico (não-verb) compartilhado
         non_verb_shared = (r_tokens & a_tokens) - ACTION_VERBS
         if non_verb_shared:
-            return True
-
-    # 4/5. commands_allowed
-    for cmd in commands_allowed or []:
-        c = cmd.lower().strip()
-        if not c:
-            continue
-        # substring do comando na request
-        if len(c) >= 4 and c in r:
-            return True
-        # algum token técnico do comando está na request
-        c_tokens = set(_tokens(c))
-        if c_tokens and (r_tokens & c_tokens):
             return True
 
     return False
@@ -313,11 +301,10 @@ def classify(request: str, mission: dict[str, Any]) -> Classification:
 
     # 2. match forte com próxima ação
     action_summary = next_action.get("summary", "") or ""
-    commands_allowed = next_action.get("commands_allowed", []) or []
-    if match_action(request, action_summary, commands_allowed):
+    if match_action(request, action_summary):
         return Classification(
             decision=DEC_CONTINUE,
-            reason="request matches next_action (summary or commands_allowed)",
+            reason="request matches next_action.summary",
             allowed_action="execute next_action.commands_allowed",
             exit_code=EXIT_CONTINUE,
         )

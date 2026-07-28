@@ -106,11 +106,73 @@ def test_request_to_next_action_continues(tmp_path: Path):
     assert rc == fg.EXIT_CONTINUE
 
 
-def test_request_to_commands_allowed_continues(tmp_path: Path):
-    """commands_allowed inclui 'nix flake check' — request casa por substring."""
+def test_command_without_mission_context_does_not_continue(tmp_path: Path):
+    """commands_allowed sozinho NÃO produz CONTINUE — é permissão, não
+    pertencimento semântico. Esta regra é a correção que isola
+    commands_allowed da decisão de classificação."""
     ws = _make_workspace(tmp_path, mission=EXAMPLE_MISSION)
-    rc = fg.run(ws, "rodar nix flake check")
+    # 'nix flake check' é commands_allowed da missão, mas a request não casa
+    # com next_action.summary, file, project/title — só com o comando.
+    rc = fg.run(ws, "rodar nix flake check em outro módulo")
+    assert rc != fg.EXIT_CONTINUE
+
+
+def test_command_only_with_project_name_defers(tmp_path: Path):
+    """command_allowed + apenas project match → RELATED_BUT_DEFER, não CONTINUE."""
+    ws = _make_workspace(tmp_path, mission=EXAMPLE_MISSION)
+    rc = fg.run(ws, "rodar kryx build")
+    # 'kryx build' está em commands_allowed; sem match em summary/file/blocker.
+    # 'kryx' não casa com project/repo/title (projeto é hermes-agent).
+    # Espera-se FOCUS_CHANGE_REQUIRED (não CONTINUE, não RELATED).
+    assert rc == fg.EXIT_FOCUS_CHANGE_REQUIRED
+
+
+def test_command_match_with_strong_summary_continues_via_summary(tmp_path: Path):
+    """Match com commands_allowed E summary → CONTINUE por causa do summary,
+    não do comando. O teste confirma que o caminho pelo summary é o que decide."""
+    ws = _make_workspace(tmp_path, mission=EXAMPLE_MISSION)
+    # 'remover o mount' casa com summary por substring.
+    # Adicionar 'nix flake check' (commands_allowed) não muda a decisão:
+    # ela já seria CONTINUE via summary.
+    rc = fg.run(ws, "remover o mount e rodar nix flake check")
     assert rc == fg.EXIT_CONTINUE
+
+
+def test_command_text_identical_to_allowed_but_other_component_not_continue(tmp_path: Path):
+    """Texto idêntico a commands_allowed mas sobre outro componente não
+    produz CONTINUE. Aqui 'nix flake check' é comando permitido, mas
+    'kryonix-home' (outro submodule) não bate com nada."""
+    ws = _make_workspace(tmp_path, mission=EXAMPLE_MISSION)
+    rc = fg.run(ws, "rodar nix flake check no kryonix-home")
+    assert rc != fg.EXIT_CONTINUE
+
+
+def test_classification_deterministic_with_missing_commands_allowed(tmp_path: Path):
+    """commands_allowed ausente: classificação continua determinística."""
+    mission = json.loads(json.dumps(EXAMPLE_MISSION))  # cópia profunda
+    del mission["next_action"]["commands_allowed"]
+    ws = _make_workspace(tmp_path, mission=mission)
+    # Match forte via summary continua funcionando.
+    rc1 = fg.run(ws, "remover o mount incorreto")
+    assert rc1 == fg.EXIT_CONTINUE
+    # Comando puro sem contexto continua sem produzir CONTINUE.
+    rc2 = fg.run(ws, "rodar nix flake check em outro módulo")
+    assert rc2 != fg.EXIT_CONTINUE
+
+
+def test_classification_unaffected_by_malformed_commands_allowed(tmp_path: Path):
+    """commands_allowed malformado (lista com strings vazias, tipos errados)
+    não influencia classificação."""
+    mission = json.loads(json.dumps(EXAMPLE_MISSION))
+    mission["next_action"]["commands_allowed"] = ["", None, 42, "  "]
+    ws = _make_workspace(tmp_path, mission=mission)
+    # Sem commands_allowed "úteis", o classificador continua determinístico:
+    # match por summary continua CONTINUE.
+    rc1 = fg.run(ws, "remover o mount incorreto")
+    assert rc1 == fg.EXIT_CONTINUE
+    # E comando puro sem contexto continua sem CONTINUE.
+    rc2 = fg.run(ws, "rodar nix flake check em outro módulo")
+    assert rc2 != fg.EXIT_CONTINUE
 
 
 # ---------------------------------------------------------------------------
@@ -514,7 +576,7 @@ def test_match_action_two_tokens_continues():
     """Dois tokens técnicos em comum (não stopwords)."""
     # 'mount' e 'host' aparecem em ambos.
     summary = "Remover o mount incorreto e validar o build do host"
-    assert fg.match_action("investigar mount no host", summary, [])
+    assert fg.match_action("investigar mount no host", summary)
 
 
 def test_match_action_one_verb_only_rejected_when_no_target():
@@ -522,7 +584,7 @@ def test_match_action_one_verb_only_rejected_when_no_target():
     deve ser False (a regra exige alvo não-verb)."""
     summary = "Remover o mount incorreto"
     # só 'remover' é compartilhado, sem alvo técnico comum → False
-    assert not fg.match_action("remover algo", summary, [])
+    assert not fg.match_action("remover algo", summary)
 
 
 def test_match_blocker_one_token_rejected():
