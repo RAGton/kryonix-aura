@@ -16,8 +16,8 @@ produção automática de estado** do workspace. Não é um motor de tarefas;
 | `skills/focus-guard/`                    | Intercepta mudanças de foco. Só transições explícitas mudam a missão. |
 | `scripts/kryonix-checkup.py`             | Deriva estado operacional dos repositórios e do systemd local. |
 | `scripts/hermes-kanban-adapter.py`       | Projeta o estado para cartões Kanban (Hermes). Dry-run por padrão. |
-| `schemas/mission-state.schema.json`      | Contrato canônico de `.kryonix/mission.yaml`.                |
-| `examples/state.example.yaml`            | Exemplo versionado do estado da missão ativa.                |
+| `schemas/mission-state.schema.json`      | Contrato canônico de `.kryonix/mission.json`.                |
+| `examples/state.example.json`            | Exemplo versionado do estado da missão ativa.                |
 | `tests/`                                 | Fixtures e testes determinísticos do checkup.                |
 
 ---

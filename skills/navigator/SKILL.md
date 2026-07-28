@@ -22,11 +22,11 @@ no início de **toda sessão** que atue sobre `kryonix-dev`. Se a skill
 
 ## Fluxo
 
-1. Verificar a presença de `.kryonix/mission.yaml` no workspace.
+1. Verificar a presença de `.kryonix/mission.json` no workspace.
    - Ausente → responder exatamente:
-     `Navigator: nenhum mission.yaml em <caminho>. Rode kryonix-checkup --init ou crie o arquivo manualmente.`
+     `Navigator: nenhum mission.json em <caminho>. Copie examples/state.example.json para .kryonix/mission.json e personalize.`
    - Presente → seguir.
-2. Validar `mission.yaml` contra `schemas/mission-state.schema.json`.
+2. Validar `mission.json` contra `schemas/mission-state.schema.json`.
    - Inválido → listar os erros do validador e parar.
 3. Ler o checkup mais recente em `.kryonix/checkups/*.json`.
    - Ausente → registrar `last_checkup: never` no painel e seguir.
@@ -84,5 +84,5 @@ A solicitação atual pertence à missão ativa (<focus.mission_id>)?
 - Não consultar o Glacier.
 - Não escrever no Vault.
 - Não criar cartões no Kanban — apenas listar `kanban-candidates.json`.
-- Não modificar `.kryonix/mission.yaml`; é fonte canônica humana.
+- Não modificar `.kryonix/mission.json`; é fonte canônica humana.
 - Toda escrita permitida fica restrita a `.kryonix/checkups/`.
