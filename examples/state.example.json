@@ -4,6 +4,9 @@
     "root": "/home/rocha/Proyectos/kryonix-dev",
     "checked_at": "2026-07-28T00:00:00-04:00"
   },
+  "lifecycle": {
+    "state": "ACTIVE"
+  },
   "focus": {
     "project": "hermes-agent",
     "mission_id": "KRY-001",

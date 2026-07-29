@@ -7,6 +7,7 @@
   "required": [
     "schema_version",
     "workspace",
+    "lifecycle",
     "focus",
     "location",
     "blockers",
@@ -34,6 +35,18 @@
           "type": "string",
           "format": "date-time",
           "description": "Last time the checkup re-derived observed state. Not part of the canonical human-edited state; updated by kryonix-checkup."
+        }
+      }
+    },
+    "lifecycle": {
+      "type": "object",
+      "description": "Administrative lifecycle of the mission itself. Independent from focus.status (operational condition of the current focus).",
+      "required": ["state"],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["NEW", "ACTIVE", "PAUSED", "COMPLETED", "CANCELLED"]
         }
       }
     },
