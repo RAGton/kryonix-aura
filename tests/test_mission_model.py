@@ -20,6 +20,7 @@ quando necessário) e exercitam:
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -403,3 +404,472 @@ def test_example_mission_extracts_active():
     parsed = json.loads(example)
     assert mm.classify_lifecycle_state(parsed) == State.ACTIVE
     assert mm.validate_lifecycle(parsed) == []
+
+
+# ===========================================================================
+# MissionModel / TransitionPlan — API de domínio
+# ===========================================================================
+#
+# Estes testes cobrem a API adicionada em
+#   feat(mission-model): add immutable transition planning API
+# As funções antigas (classify_lifecycle_state, is_valid_transition,
+# available_transitions, validate_lifecycle, is_terminal) continuam
+# intactas e são cobertas pelos blocos anteriores.
+
+
+# ---------------------------------------------------------------------------
+# Construção
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("state_name", sorted({s.value for s in State}))
+def test_mission_model_from_mapping_each_state(state_name: str):
+    m = mm.MissionModel.from_mapping(
+        {"lifecycle": {"state": state_name}}
+    )
+    assert m.current_state == State(state_name)
+
+
+def test_mission_model_from_mapping_rejects_non_mapping():
+    with pytest.raises(mm.InvalidMissionModel):
+        mm.MissionModel.from_mapping("not a mapping")  # type: ignore[arg-type]
+
+
+def test_mission_model_from_mapping_rejects_missing_lifecycle():
+    with pytest.raises(mm.InvalidMissionModel):
+        mm.MissionModel.from_mapping({"focus": {}})
+
+
+def test_mission_model_from_mapping_rejects_non_mapping_lifecycle():
+    with pytest.raises(mm.InvalidMissionModel):
+        mm.MissionModel.from_mapping({"lifecycle": "ACTIVE"})
+
+
+def test_mission_model_from_mapping_rejects_missing_state():
+    with pytest.raises(mm.InvalidMissionModel):
+        mm.MissionModel.from_mapping({"lifecycle": {}})
+
+
+def test_mission_model_from_mapping_rejects_unknown_state():
+    with pytest.raises(mm.InvalidMissionModel, match="ZOMBIE"):
+        mm.MissionModel.from_mapping({"lifecycle": {"state": "ZOMBIE"}})
+
+
+@pytest.mark.parametrize("bad_state", ["active", "Active", "ACTIVE ", " NEW",
+                                       "paused", "Completed"])
+def test_mission_model_from_mapping_case_sensitive(bad_state: str):
+    with pytest.raises(mm.InvalidMissionModel):
+        mm.MissionModel.from_mapping(
+            {"lifecycle": {"state": bad_state}}
+        )
+
+
+# ---------------------------------------------------------------------------
+# Snapshot imutável
+# ---------------------------------------------------------------------------
+
+
+def test_snapshot_survives_external_mutation():
+    mission = {"lifecycle": {"state": "ACTIVE"}}
+    model = mm.MissionModel.from_mapping(mission)
+    mission["lifecycle"]["state"] = "CANCELLED"
+    assert model.current_state == State.ACTIVE
+
+
+def test_snapshot_survives_nested_mutation():
+    mission = {"lifecycle": {"state": "PAUSED"}, "focus": {"status": "blocked"}}
+    model = mm.MissionModel.from_mapping(mission)
+    mission["focus"]["status"] = "done"
+    mission["lifecycle"] = {"state": "NEW"}
+    assert model.current_state == State.PAUSED
+
+
+# ---------------------------------------------------------------------------
+# Planos: 5 cenários da spec
+# ---------------------------------------------------------------------------
+
+
+def _plan(src_state, tgt):
+    m = mm.MissionModel.from_mapping({"lifecycle": {"state": src_state}})
+    return m.plan_transition(tgt)
+
+
+def test_plan_active_to_paused_is_allowed():
+    p = _plan("ACTIVE", "PAUSED")
+    assert p.current_state == State.ACTIVE
+    assert p.requested_state == State.PAUSED
+    assert p.decision is mm.TransitionDecision.ALLOWED
+    assert p.reason is mm.TransitionReason.ALLOWED
+    assert p.would_change is True
+
+
+def test_plan_active_to_active_is_same_state():
+    p = _plan("ACTIVE", "ACTIVE")
+    assert p.decision is mm.TransitionDecision.INVALID
+    assert p.reason is mm.TransitionReason.SAME_STATE
+    assert p.would_change is False
+
+
+def test_plan_completed_to_active_is_terminal_state():
+    p = _plan("COMPLETED", "ACTIVE")
+    assert p.decision is mm.TransitionDecision.INVALID
+    assert p.reason is mm.TransitionReason.TERMINAL_STATE
+    assert p.would_change is False
+
+
+def test_plan_cancelled_to_active_is_terminal_state():
+    p = _plan("CANCELLED", "ACTIVE")
+    assert p.decision is mm.TransitionDecision.INVALID
+    assert p.reason is mm.TransitionReason.TERMINAL_STATE
+    assert p.would_change is False
+
+
+def test_plan_new_to_paused_is_not_allowed():
+    p = _plan("NEW", "PAUSED")
+    assert p.decision is mm.TransitionDecision.INVALID
+    assert p.reason is mm.TransitionReason.NOT_ALLOWED
+    assert p.would_change is False
+
+
+def test_plan_completed_to_completed_is_same_state_not_terminal():
+    """Precedência: SAME_STATE tem prioridade sobre TERMINAL_STATE."""
+    p = _plan("COMPLETED", "COMPLETED")
+    assert p.decision is mm.TransitionDecision.INVALID
+    assert p.reason is mm.TransitionReason.SAME_STATE
+    assert p.would_change is False
+
+
+def test_plan_cancelled_to_cancelled_is_same_state():
+    p = _plan("CANCELLED", "CANCELLED")
+    assert p.reason is mm.TransitionReason.SAME_STATE
+
+
+# ---------------------------------------------------------------------------
+# Matriz completa: 25 combinações
+# ---------------------------------------------------------------------------
+
+
+ALL_STATES = [s.value for s in State]
+ALLOWED_PAIRS = {
+    ("NEW", "ACTIVE"),
+    ("ACTIVE", "PAUSED"),
+    ("ACTIVE", "COMPLETED"),
+    ("ACTIVE", "CANCELLED"),
+    ("PAUSED", "ACTIVE"),
+    ("PAUSED", "CANCELLED"),
+}
+
+
+def _expected_reason(src: str, tgt: str) -> mm.TransitionReason:
+    if src == tgt:
+        return mm.TransitionReason.SAME_STATE
+    if src in {"COMPLETED", "CANCELLED"}:
+        return mm.TransitionReason.TERMINAL_STATE
+    if (src, tgt) in ALLOWED_PAIRS:
+        return mm.TransitionReason.ALLOWED
+    return mm.TransitionReason.NOT_ALLOWED
+
+
+@pytest.mark.parametrize("src,tgt", [
+    (s, t) for s in ALL_STATES for t in ALL_STATES
+])
+def test_matrix_all_25_combinations(src: str, tgt: str):
+    p = _plan(src, tgt)
+    expected_reason = _expected_reason(src, tgt)
+    assert p.reason is expected_reason, (
+        f"{src}→{tgt} esperado {expected_reason}, "
+        f"obteve {p.reason}"
+    )
+    if expected_reason is mm.TransitionReason.ALLOWED:
+        assert p.decision is mm.TransitionDecision.ALLOWED
+        assert p.would_change is True
+    else:
+        assert p.decision is mm.TransitionDecision.INVALID
+        assert p.would_change is False
+
+
+def test_matrix_counts_match_spec():
+    """A spec exige: 6 ALLOWED, 5 SAME_STATE, 8 TERMINAL_STATE, 6 NOT_ALLOWED."""
+    counter: dict[mm.TransitionReason, int] = {
+        mm.TransitionReason.ALLOWED: 0,
+        mm.TransitionReason.SAME_STATE: 0,
+        mm.TransitionReason.TERMINAL_STATE: 0,
+        mm.TransitionReason.NOT_ALLOWED: 0,
+    }
+    for src in ALL_STATES:
+        for tgt in ALL_STATES:
+            counter[_expected_reason(src, tgt)] += 1
+    assert counter == {
+        mm.TransitionReason.ALLOWED: 6,
+        mm.TransitionReason.SAME_STATE: 5,
+        mm.TransitionReason.TERMINAL_STATE: 8,
+        mm.TransitionReason.NOT_ALLOWED: 6,
+    }
+
+
+# ---------------------------------------------------------------------------
+# can_transition reflete plan_transition
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("src,tgt", [
+    (s, t) for s in ALL_STATES for t in ALL_STATES
+])
+def test_can_transition_matches_plan(src: str, tgt: str):
+    m = mm.MissionModel.from_mapping({"lifecycle": {"state": src}})
+    assert m.can_transition(tgt) is (
+        _expected_reason(src, tgt) is mm.TransitionReason.ALLOWED
+    )
+
+
+def test_can_transition_with_enum_argument():
+    m = mm.MissionModel.from_mapping({"lifecycle": {"state": "ACTIVE"}})
+    assert m.can_transition(State.PAUSED) is True
+    assert m.can_transition(State.COMPLETED) is True
+    assert m.can_transition(State.ACTIVE) is False
+
+
+# ---------------------------------------------------------------------------
+# Parsing estrito de target
+# ---------------------------------------------------------------------------
+
+
+def test_plan_transition_accepts_enum():
+    m = mm.MissionModel.from_mapping({"lifecycle": {"state": "ACTIVE"}})
+    p = m.plan_transition(State.PAUSED)
+    assert p.decision is mm.TransitionDecision.ALLOWED
+
+
+@pytest.mark.parametrize("bad", ["active", "Active", "ACTIVE ", " NEW",
+                                  "UNKNOWN", "completed "])
+def test_plan_transition_rejects_non_canonical_string(bad: str):
+    m = mm.MissionModel.from_mapping({"lifecycle": {"state": "ACTIVE"}})
+    with pytest.raises(mm.InvalidMissionModel):
+        m.plan_transition(bad)
+
+
+@pytest.mark.parametrize("bad", [42, None, [], {}, True])
+def test_plan_transition_rejects_non_string_non_enum(bad):
+    m = mm.MissionModel.from_mapping({"lifecycle": {"state": "ACTIVE"}})
+    with pytest.raises(mm.InvalidMissionModel):
+        m.plan_transition(bad)  # type: ignore[arg-type]
+
+
+def test_can_transition_propagates_invalid_target():
+    """can_transition não deve converter entrada inválida em False."""
+    m = mm.MissionModel.from_mapping({"lifecycle": {"state": "ACTIVE"}})
+    with pytest.raises(mm.InvalidMissionModel):
+        m.can_transition("UNKNOWN")
+
+
+def test_can_transition_propagates_invalid_target_for_prohibited_pair():
+    """ACTIVE→NEW é entrada válida (string canônica) mas transição proibida.
+    can_transition deve retornar False, NÃO levantar."""
+    m = mm.MissionModel.from_mapping({"lifecycle": {"state": "ACTIVE"}})
+    assert m.can_transition("NEW") is False
+
+
+# ---------------------------------------------------------------------------
+# Ordem determinística de allowed_transitions
+# ---------------------------------------------------------------------------
+
+
+def test_allowed_transitions_returns_tuple_in_canonical_order():
+    assert mm.MissionModel.from_mapping(
+        {"lifecycle": {"state": "NEW"}}
+    ).allowed_transitions() == (State.ACTIVE,)
+
+    assert mm.MissionModel.from_mapping(
+        {"lifecycle": {"state": "ACTIVE"}}
+    ).allowed_transitions() == (State.PAUSED, State.COMPLETED, State.CANCELLED)
+
+    assert mm.MissionModel.from_mapping(
+        {"lifecycle": {"state": "PAUSED"}}
+    ).allowed_transitions() == (State.ACTIVE, State.CANCELLED)
+
+    assert mm.MissionModel.from_mapping(
+        {"lifecycle": {"state": "COMPLETED"}}
+    ).allowed_transitions() == ()
+
+    assert mm.MissionModel.from_mapping(
+        {"lifecycle": {"state": "CANCELLED"}}
+    ).allowed_transitions() == ()
+
+
+def test_allowed_transitions_order_is_stable_across_calls():
+    m = mm.MissionModel.from_mapping({"lifecycle": {"state": "ACTIVE"}})
+    first = m.allowed_transitions()
+    for _ in range(50):
+        assert m.allowed_transitions() == first
+
+
+# ---------------------------------------------------------------------------
+# Determinismo
+# ---------------------------------------------------------------------------
+
+
+def test_repeated_calls_return_equal_plans():
+    m = mm.MissionModel.from_mapping({"lifecycle": {"state": "ACTIVE"}})
+    plans = [m.plan_transition("PAUSED") for _ in range(20)]
+    assert all(p == plans[0] for p in plans)
+
+
+def test_two_equivalent_models_produce_equal_results():
+    m1 = mm.MissionModel.from_mapping({"lifecycle": {"state": "ACTIVE"}})
+    m2 = mm.MissionModel.from_mapping({"lifecycle": {"state": "ACTIVE"}})
+    assert m1.allowed_transitions() == m2.allowed_transitions()
+    assert m1.plan_transition("PAUSED") == m2.plan_transition("PAUSED")
+
+
+# ---------------------------------------------------------------------------
+# Independência de focus.status
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("focus_status", [
+    "pending", "in_progress", "blocked", "done",
+])
+def test_focus_status_does_not_affect_plan(focus_status: str):
+    """O domínio lê só lifecycle; focus.status é ignorado."""
+    m = mm.MissionModel.from_mapping({
+        "lifecycle": {"state": "ACTIVE"},
+        "focus": {"status": focus_status},
+    })
+    plan = m.plan_transition("PAUSED")
+    assert plan.decision is mm.TransitionDecision.ALLOWED
+
+
+# ---------------------------------------------------------------------------
+# Não-mutação
+# ---------------------------------------------------------------------------
+
+
+def test_from_mapping_does_not_mutate_input():
+    mission = {"lifecycle": {"state": "ACTIVE"}}
+    snapshot = json.loads(json.dumps(mission))  # deep snapshot
+    mm.MissionModel.from_mapping(mission)
+    assert mission == snapshot
+
+
+def test_plan_transition_does_not_mutate_input():
+    mission = {"lifecycle": {"state": "ACTIVE"}}
+    snapshot = json.loads(json.dumps(mission))
+    m = mm.MissionModel.from_mapping(mission)
+    m.plan_transition("PAUSED")
+    assert mission == snapshot
+
+
+def test_plan_transition_does_not_mutate_model():
+    m = mm.MissionModel.from_mapping({"lifecycle": {"state": "ACTIVE"}})
+    state_before = m.current_state
+    m.plan_transition("PAUSED")
+    m.plan_transition("NEW")
+    m.plan_transition("ACTIVE")
+    assert m.current_state == state_before
+    assert m.current_state == State.ACTIVE
+
+
+# ---------------------------------------------------------------------------
+# Funções antigas preservadas
+# ---------------------------------------------------------------------------
+
+
+def test_classify_lifecycle_state_still_works():
+    assert mm.classify_lifecycle_state(
+        {"lifecycle": {"state": "ACTIVE"}}
+    ) == State.ACTIVE
+
+
+def test_is_valid_transition_still_works():
+    assert mm.is_valid_transition("ACTIVE", "PAUSED") is True
+    assert mm.is_valid_transition("NEW", "ACTIVE") is True
+    assert mm.is_valid_transition("ACTIVE", "ACTIVE") is False
+
+
+def test_available_transitions_still_returns_frozenset():
+    out = mm.available_transitions("ACTIVE")
+    assert isinstance(out, frozenset)
+    assert State.PAUSED in out
+
+
+def test_validate_lifecycle_still_returns_list():
+    assert mm.validate_lifecycle(
+        {"lifecycle": {"state": "ACTIVE"}}
+    ) == []
+
+
+def test_is_terminal_module_function_still_works():
+    assert mm.is_terminal("COMPLETED") is True
+    assert mm.is_terminal("ACTIVE") is False
+
+
+# ---------------------------------------------------------------------------
+# Pureza: auditoria via ast
+# ---------------------------------------------------------------------------
+
+
+def test_module_is_pure_ast_check():
+    """Auditoria AST: o módulo não importa nada proibido e não chama
+    nada que toque I/O, rede, relógio ou estado global."""
+    import ast
+    src_path = ROOT / "scripts" / "kryonix_mission_model.py"
+    tree = ast.parse(src_path.read_text(encoding="utf-8"))
+
+    forbidden_imports = {
+        "argparse", "subprocess", "urllib", "urllib3",
+        "requests", "socket", "ssl", "ftplib", "smtplib",
+        "pathlib", "os", "sys",  # pathlib/os/sys são stdlib mas banidos aqui
+        "shutil", "tempfile", "uuid", "random", "time", "datetime",
+        "http", "asyncio",
+    }
+    forbidden_calls = {
+        "open", "print", "exit", "sys.exit", "os.environ",
+        "os.getenv", "os.system", "subprocess.run",
+        "subprocess.Popen", "subprocess.call",
+    }
+
+    found_imports: list[str] = []
+    found_calls: list[str] = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                top = alias.name.split(".")[0]
+                if top in forbidden_imports:
+                    found_imports.append(f"{alias.name} at line {node.lineno}")
+        elif isinstance(node, ast.ImportFrom):
+            top = (node.module or "").split(".")[0]
+            if top in forbidden_imports:
+                found_imports.append(
+                    f"from {node.module} at line {node.lineno}"
+            )
+        elif isinstance(node, ast.Attribute):
+            root = node
+            while isinstance(root, ast.Attribute):
+                root = root.value
+            if isinstance(root, ast.Name):
+                full = f"{root.id}.{node.attr}"
+                if full in forbidden_calls:
+                    found_calls.append(f"{full} at line {node.lineno}")
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id in forbidden_calls:
+                found_calls.append(f"{node.func.id} at line {node.lineno}")
+
+    assert not found_imports, (
+        f"imports proibidos encontrados: {found_imports}"
+    )
+    assert not found_calls, (
+        f"chamadas proibidas encontradas: {found_calls}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Não escreve no workspace real
+# ---------------------------------------------------------------------------
+
+
+def test_real_workspace_unchanged_after_mission_model():
+    real = Path("/home/rocha/Proyectos/kryonix-dev/.kryonix")
+    assert not real.exists(), (
+        "MissionModel tocou o workspace real! Remova antes de rodar."
+    )
