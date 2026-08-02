@@ -45,3 +45,34 @@ produção automática de estado** do workspace. Não é um motor de tarefas;
 
 A camada de execução automática (hooks, daemon, event sourcing) é
 adiada para Fase D.
+
+---
+
+## Compatibilidade
+
+| Componente | Versao |
+|---|---|
+| NixOS | 26.05 (Kryonix OS) |
+| Kryonix (meta) | 26.05 |
+| Python | 3.12+ (CLI scripts) |
+| Shell | bash 5.x |
+
+## Repos relacionados
+
+Este repo integra com (cross-links via `../<repo>/README.md`):
+
+- [`kryonix`](../kryonix/): motor / core da distro
+- [`kryonixos`](../kryonixos/): downstream / hosts reais
+- [`kryxd`](../kryxd/): KCP daemon + Installer + UI
+- [`kryx-cli`](../kryx-cli/): CLI publicado `kryx`
+- [`kryonix-brain-lightrag`](../kryonix-brain-lightrag/): RAG engine (LightRAG)
+- [`kryonix-home`](../kryonix-home/): organizador de home directory
+- [`kryonix-assets`](../kryonix-assets/): wallpapers, temas, branding
+- [`kryonix-vault`](../kryonix-vault/): Obsidian vault (memória)
+
+Veja [`AGENTS.md`](../../AGENTS.md) do meta-repo para a visao consolidada.
+
+## Changelog
+
+- **2026-08-02**: sincronizado com template canonico ([`agents/kryonix-core/README-TEMPLATE.md`](../../agents/kryonix-core/README-TEMPLATE.md)) — secao Compatibilidade + Repos relacionados adicionadas. Conteudo existente preservado.
+- **2026-08-02**: Skills (navigator, focus-guard) + scripts de automacao
